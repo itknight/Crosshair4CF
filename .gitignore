@@ -1,0 +1,36 @@
+# Visual Studio 本地缓存 / 用户设置
+.vs/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.aps
+*.VC.db
+*.VC.db-shm
+*.VC.db-wal
+*.VC.opendb
+
+# 编译输出目录与中间文件
+x64/
+Win32/
+Debug/
+Release/
+ipch/
+enc_temp_folder/
+*.obj
+*.exe
+*.dll
+*.pdb
+*.idb
+*.ilk
+*.log
+*.tlog
+*.recipe
+*.exp
+*.lib
+*.iobj
+*.ipdb
+
+# 本地工作助手数据（画布元数据、会话附件引用等）
+.workbuddy/
+*.miora
