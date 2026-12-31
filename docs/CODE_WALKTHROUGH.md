@@ -20,7 +20,7 @@
 普通 C 程序是「从上往下顺序执行到 `return` 结束」；Win32 程序是**事件驱动**的：
 
 ```
-main() 注册窗口 → 创建窗口 → 注册热键 → 进入消息循环（阻塞等待）
+wWinMain() 注册窗口 → 创建窗口 → 注册热键 → 进入消息循环（阻塞等待）
                                               │
 Windows 把事件放进消息队列 ───────────────────┘
                                               ↓
@@ -112,10 +112,10 @@ Windows 把事件放进消息队列 ──────────────�
 | 行 | 代码 | 解释 |
 |---|---|---|
 | 49 | （空行） | 排版分隔。 |
-| 50 | `int main() {` | 程序入口。返回 `int` 作为进程退出码（0 表示正常）。这个项目链接为 Console 子系统，所以用 `main`；如果是 Windows 子系统通常写 `WinMain`。 |
+| 50 | `int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {` | 程序入口。返回 `int` 作为进程退出码（0 表示正常）。项目链接为 **Windows 子系统**（`Crosshair.vcxproj` 中 `<SubSystem>Windows</SubSystem>`），所以入口是 `wWinMain` 而不是 `main`，双击运行时不会弹出黑色控制台窗口。<br>• `WINAPI`：调用约定，展开为 `__stdcall`，Windows CRT 要求入口按此约定调用；<br>• 四个参数依次是 `hInstance`（实例句柄）、`hPrevInstance`（16 位时代遗留，恒为 NULL）、`lpCmdLine`（宽字符命令行）、`nCmdShow`（初始显示方式）；这里都用不到，所以省略参数名，避免未使用变量。<br>• 名字前的 `w` 表示宽字符命令行（`PWSTR`），与项目的 Unicode 设置一致；ANSI 版本叫 `WinMain`。 |
 | 51 | `WNDCLASS wc = {};` | 声明窗口类结构体并**零初始化**。`{}` 会把所有未显式赋值的成员（如 `style`、`cbClsExtra`、`lpszMenuName` 等）全部置 0，避免读到栈上的垃圾值。 |
 | 52 | `wc.lpfnWndProc = WndProc;` | `lpfn` = long pointer to function（函数指针）。把窗口过程函数地址登记进窗口类，Windows 之后就靠它回调。 |
-| 53 | `wc.hInstance = GetModuleHandle(NULL);` | `hInstance` = 实例句柄，标识「这个窗口属于哪个程序（模块）」。`GetModuleHandle(NULL)` 传 `NULL` 返回**当前可执行文件的模块基址**，在只有单一模块的程序里等价于 `WinMain` 的 `hInstance` 参数。 |
+| 53 | `wc.hInstance = GetModuleHandle(NULL);` | `hInstance` = 实例句柄，标识「这个窗口属于哪个程序（模块）」。`GetModuleHandle(NULL)` 传 `NULL` 返回**当前可执行文件的模块基址**，在只有单一模块的程序里等价于 `wWinMain` 的第一个 `hInstance` 参数（若想把第 50 行的参数命名并直接用它，也可以把这里改成 `hInstance`）。 |
 | 54 | `wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);` | 设置窗口默认背景画刷为系统自带的黑色刷子。<br>• `GetStockObject` 获取 Windows 预置（stock）的 GDI 对象，不需要 `DeleteObject`；<br>• `BLACK_BRUSH` 是黑色刷子；<br>• `(HBRUSH)` 强制转换，因为 `GetStockObject` 返回 `HGDIOBJ`。<br>**为什么故意用黑色？** 因为第 84 行把黑色设为「透明色Key」，于是整个窗口背景都会变透明，只剩绿点。 |
 | 55 | `wc.lpszClassName = L"CrosshairOverlay";` | `lpsz` = long pointer to zero-terminated string（指向以 `\0` 结尾的字符串的长指针），即窗口类的**名字**。<br>**注意前面的 `L`**：详见下方专题「为什么字符串前有个 L」。<br>⚠️ 这一行就是最初绿点不显示的根因：漏掉它会导致 `RegisterClass` 失败、`CreateWindowEx` 返回 `NULL`。 |
 | 56 | `if (!RegisterClass(&wc)) {` | 向 Windows 注册这个窗口类，成功返回非零，失败返回 0。`&wc` 传结构体地址。`!` 是逻辑取反。检查返回值是好习惯（原版没检查，失败时静默无提示）。 |
@@ -242,6 +242,64 @@ Windows 窗口内容由系统保留在屏幕上，不会因为「没重画」就
 - 项目目录与源码：`Crosshair/Crosshair.cpp`、`.vcxproj`、`.rc`
 - 窗口类名：`L"CrosshairOverlay"`
 
+### 6. 为什么双击没有黑框了：SubSystem、入口函数与 `WINAPI`
+
+最初双击 `Crosshair.exe` 会带出一个黑色控制台窗口，因为它链接的是 **Console 子系统**。现在把它改成 **Windows 子系统**并把入口换成 `wWinMain`，黑框就消失了。这套机制由三部分组成。
+
+#### 6.1 子系统（SubSystem）决定「启动环境」
+
+EXE 是 PE 格式文件，文件头里有一个 `Subsystem` 字段，告诉 Windows 这个程序期望哪种运行环境：
+
+| `.vcxproj` 设置 | 链接器选项 | PE 字段值 | Windows 启动时的行为 |
+|---|---|---|---|
+| `<SubSystem>Console</SubSystem>` | `/SUBSYSTEM:CONSOLE` | `3`（Windows CUI） | 自动分配/附加一个控制台：双击会新建黑框，从 cmd 启动则继承父控制台 |
+| `<SubSystem>Windows</SubSystem>` | `/SUBSYSTEM:WINDOWS` | `2`（Windows GUI） | 不创建控制台，只按程序自己的代码创建窗口 |
+
+> 别被名字误导：**Windows 子系统 ≠「带窗口的程序」**，它只表示「不自动给控制台」。Windows 子系统程序照样能 `CreateWindowEx` 建窗口，也能主动 `AllocConsole()` 开一个控制台；反过来，Console 子系统程序也能建窗口——本项目最初就是「控制台 + 透明覆盖窗口」的组合。
+
+对本项目而言，控制台没有任何用处：源码里没有一处 `printf` / `cout` / `GetStdHandle`，报错全走 `MessageBox`，退出走全局热键；而且控制台的 `Ctrl+C` 会直接结束进程，绕过 `WM_DESTROY` 里的 `UnregisterHotKey` 清理。所以切到 Windows 子系统是纯粹的减负。
+
+#### 6.2 入口函数必须与子系统配对
+
+MSVC 的 C 运行库（CRT）在 `main` 之前先跑自己的启动代码，启动代码再根据子系统去找对应名字的入口函数：
+
+```
+/SUBSYSTEM:CONSOLE  →  CRT 找 main（或宽字符版 wmain）
+/SUBSYSTEM:WINDOWS  →  CRT 找 WinMain（ANSI 命令行）或 wWinMain（宽字符命令行）
+```
+
+所以两者必须**一起改**：
+
+- 只改 `<SubSystem>` 不改入口 → 链接报 `LNK2019: unresolved external symbol WinMain`（CRT 找不到入口）。
+- 只改入口不改 `<SubSystem>` → 能编译运行，但黑框还在。
+- 两处都改 → 无黑框，且链接正常。
+
+#### 6.3 `int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)` 逐段拆开
+
+```cpp
+int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
+```
+
+| 片段 | 含义 |
+|---|---|
+| `int` | 返回值是进程退出码，`0` 表示正常。虽然没有控制台显示它，但从 cmd 启动后用 `echo %ERRORLEVEL%`、PowerShell 用 `$LASTEXITCODE` 仍读得到 |
+| `WINAPI` | 一个宏，展开为 `__stdcall`。**调用约定**（calling convention）规定参数如何传递、由谁清理栈、返回值放哪里；Win32 API 及其回调统一要求 `__stdcall`。在 32 位 x86 下，`__cdecl` 由调用者清栈、`__stdcall` 由被调函数清栈，约定不一致会导致栈失衡甚至崩溃；x64 下统一走寄存器传参，`__stdcall` 被忽略，但保留这个宏是 Win32 代码的标准写法，也能保证 32 位编译通过 |
+| `wWinMain` | Windows 子系统入口名。前缀 `w` = wide（宽字符），表示第 3 个参数是 `PWSTR`（即 `wchar_t*`），与项目 `<CharacterSet>Unicode</CharacterSet>` 配套；不带 `w` 的 `WinMain` 对应 `LPSTR`（`char*`）命令行 |
+| 第 1 个 `HINSTANCE` | `hInstance`：当前程序实例（模块）句柄。本程序第 53 行用 `GetModuleHandle(NULL)` 拿到的是同一个值，参数用不到，所以省略名字 |
+| 第 2 个 `HINSTANCE` | `hPrevInstance`：16 位 Windows 时代的多实例句柄，32/64 位下恒为 `NULL`，纯历史遗留 |
+| `PWSTR` | `lpCmdLine`：宽字符命令行字符串（不含程序名本身）。以后要支持命令行参数就靠它，配合 `GetCommandLineW` / `CommandLineToArgvW` 解析，不需要控制台 |
+| `int` | `nCmdShow`：窗口初始显示方式（`SW_SHOW`、`SW_MAXIMIZE` 等）。本程序自己调 `ShowWindow(hwnd, SW_SHOW)`，所以不依赖它 |
+
+C++ 允许**省略不用的形参名字**，只保留类型即可，既表明函数签名，又避免「未使用变量」告警。若想更地道，也可以把第一个参数命名为 `hInstance`，然后把第 53 行改成 `wc.hInstance = hInstance;`，少调一次 `GetModuleHandle(NULL)`。
+
+#### 6.4 以后想看调试输出怎么办
+
+去掉控制台不等于失去调试手段：
+
+- **推荐**：`OutputDebugStringW(L"...")`，输出可在 Visual Studio 的「输出」窗口或 DebugView 中看到，无需任何窗口。
+- **临时需要 `printf`**：在入口调用 `AllocConsole()` 手动开一个控制台，并用 `freopen_s` 把 `stdout` 重定向到它；用完 `FreeConsole()` 关闭。
+- **查看最终 PE 子系统**：VS 开发人员命令提示符中执行 `dumpbin /headers x64\Release\Crosshair.exe | findstr /i subsystem`，`Windows GUI` 表示 2（Windows 子系统），`Windows CUI` 表示 3（控制台子系统）。
+
 ---
 
 ## 四、英文单词表（单词 · 音标 · 含义）
@@ -346,6 +404,25 @@ Windows 窗口内容由系统保留在屏幕上，不会因为「没重画」就
 | coordinate | /koʊˈɔːrdɪnət/ | 坐标；`x`、`y` |
 | fill | /fɪl/ | 填充；`FillRect`（早期方形版本所用函数） |
 | message box | /ˈmesɪdʒ bɑːks/ | 消息框；`MessageBox` |
+
+### E. 子系统与入口（Windows 子系统专题）
+
+| 单词 | 音标 | 含义 / 在代码中的意思 |
+|---|---|---|
+| subsystem | /ˈsʌbsɪstəm/ | 子系统；PE 文件头中的 `SubSystem` 字段决定启动环境 |
+| console | /ˈkɑːnsoʊl/ | 控制台；`/SUBSYSTEM:CONSOLE` 对应的黑色命令行窗口 |
+| executable | /ɪɡˈzekjətəbl/ | 可执行文件（EXE）；`GetModuleHandle(NULL)` 取的就是它的模块基址 |
+| entry point | /ˈentri pɔɪnt/ | 入口点；CRT 启动代码调用的 `main` / `wWinMain` |
+| startup | /ˈstɑːrtʌp/ | 启动；CRT startup 代码在 `wWinMain` 之前运行 |
+| runtime | /ˈrʌntaɪm/ | 运行时；CRT = C Runtime Library（C 运行库） |
+| library | /ˈlaɪbreri/ | 库；静态链接 `/MT` 会把运行库打进 EXE |
+| calling convention | /ˈkɔːlɪŋ kənˈvenʃn/ | 调用约定；`WINAPI` 展开为 `__stdcall`，规定传参与清栈方式 |
+| parameter | /pəˈræmɪtər/ | 形参；`wWinMain` 的四个参数可省略不用的名字 |
+| argument | /ˈɑːrɡjəment/ | 实参；命令行参数（command-line arguments）由 `CommandLineToArgvW` 解析 |
+| command line | /kəˈmænd laɪn/ | 命令行；`lpCmdLine` / `GetCommandLineW` |
+| redirect | /ˌriːdəˈrekt/ | 重定向；`AllocConsole()` 后用 `freopen_s` 把 `stdout` 指到控制台 |
+| debug | /ˌdiːˈbʌɡ/ | 调试；`OutputDebugStringW` 把文本送到调试器输出窗口 |
+| inherit | /ɪnˈherɪt/ | 继承；从 cmd 启动的控制台程序会继承父控制台窗口 |
 
 ---
 

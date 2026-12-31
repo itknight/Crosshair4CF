@@ -18,12 +18,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "FileDescription", "Crosshair Overlay Demo"
-            VALUE "FileVersion", "1.0.0"
+            VALUE "FileVersion", "1.0.1"
             VALUE "InternalName", "Crosshair"
             VALUE "LegalCopyright", "Copyright (c) 2026 CrosshairOverlayDemo contributors"
             VALUE "OriginalFilename", "Crosshair.exe"
             VALUE "ProductName", "Crosshair Overlay Demo"
-            VALUE "ProductVersion", "1.0.0"
+            VALUE "ProductVersion", "1.0.1"
         END
     END
     BLOCK "VarFileInfo"
